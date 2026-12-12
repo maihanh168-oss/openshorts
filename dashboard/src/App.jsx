@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Upload, Sparkles, Youtube, Instagram, Share2, ChevronDown, Check, Activity, LayoutDashboard, Settings, Plus, History, X, Terminal, Shield, LayoutGrid, Image, Globe, RotateCcw, Calendar, AlertTriangle, KeyRound, Bot, Users, Smartphone, ExternalLink, Copy, CheckCircle2, Mail, Loader2, Download, Menu, Lock, Rocket } from 'lucide-react';
+import { Upload, Sparkles, Youtube, Instagram, Share2, ChevronDown, Check, Activity, LayoutDashboard, Settings, Plus, History, X, Terminal, Shield, LayoutGrid, Image, Globe, RotateCcw, Calendar, AlertTriangle, KeyRound, Bot, Users, Smartphone, ExternalLink, Copy, CheckCircle2, Mail, Loader2, Download, Menu, Lock, Rocket, ClipboardList } from 'lucide-react';
 import KeyInput from './components/KeyInput';
 import MediaInput from './components/MediaInput';
 import McpConnectCard from './components/McpConnectCard';
@@ -27,6 +27,7 @@ import LoginModal from './components/LoginModal';
 import TrialGate from './components/TrialGate';
 import AdvancedBanner from './components/AdvancedBanner';
 import HistoryTab from './components/HistoryTab';
+import AuditLogTab from './components/AuditLogTab';
 import AutopilotTab from './components/AutopilotTab';
 import ProfileMenu from './components/ProfileMenu';
 import Modal from './components/ui/Modal';
@@ -37,6 +38,7 @@ import { track } from './lib/analytics';
 import { readConnectReturn, stripConnectReturn } from './lib/connectReturn';
 import { rememberTabAfterLogin } from './lib/tabAfterLogin';
 import { JobPollError, pollFailureAction } from './lib/jobPoll';
+import { describeAuditSource, recordAuditPost, recordGeneratedAudit } from './lib/auditLog';
 
 // Enhanced "Encryption" using XOR + Base64 with a Salt
 // This is better than plain Base64 but still client-side.
@@ -409,6 +411,7 @@ function App() {
     try { return window.innerWidth >= 768; } catch { return true; }
   });
   const [processingMedia, setProcessingMedia] = useState(null);
+  const [sourceInfo, setSourceInfo] = useState(null);
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard, settings
   // Mobile only: the full nav lives in a drawer behind the header's menu button.
   const [navOpen, setNavOpen] = useState(false);
@@ -783,6 +786,7 @@ function App() {
         // except for reopened projects, whose source was never persisted.
         if (session.processingMedia) setProcessingMedia(session.processingMedia);
         else if (!session.noSource) setProcessingMedia({ type: 'server', payload: `/api/source/${session.jobId}` });
+        if (session.sourceInfo) setSourceInfo(session.sourceInfo);
         if (session.noSource) setNoSource(true);
         if (session.projectState) setProjectState(session.projectState);
         if (session.activeTab) setActiveTab(session.activeTab);
@@ -814,6 +818,7 @@ function App() {
         status,
         results,
         processingMedia: persistMedia,
+        sourceInfo,
         activeTab,
         noSource,
         projectState,
@@ -824,7 +829,26 @@ function App() {
       // localStorage full or serialization error - ignore
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, status, results, activeTab, noSource, projectState]);
+  }, [jobId, status, results, activeTab, noSource, projectState, sourceInfo]);
+
+  useEffect(() => {
+    if (status !== 'complete' || !jobId || !Array.isArray(results?.clips)) return;
+    for (const [index, clip] of results.clips.entries()) {
+      const fileName = (clip.video_url || '').split('/').pop()?.split('?')[0]
+        || `clip-${index + 1}.mp4`;
+      try {
+        recordGeneratedAudit({
+          jobId,
+          clipIndex: index,
+          video: clip.title || `Clip ${index + 1}`,
+          fileName,
+          source: sourceInfo?.label || 'Unknown source',
+        });
+      } catch (e) {
+        console.error('Could not update audit log:', e);
+      }
+    }
+  }, [status, jobId, results, sourceInfo]);
 
   useEffect(() => {
     // Encrypt Gemini Key too for consistency if desired, but user asked specifically about Social integration not saving well.
@@ -1089,7 +1113,7 @@ function App() {
   // dropped so a reload does not keep forcing the tab.
   const [autopilotConnected, setAutopilotConnected] = useState(null); // connect outcome, see lib/connectReturn.js
   useEffect(() => {
-    const DEEP_LINK_TABS = ['autopilot', 'history', 'settings', 'thumbnails', 'dashboard', 'saasshorts'];
+    const DEEP_LINK_TABS = ['autopilot', 'history', 'audit', 'settings', 'thumbnails', 'dashboard', 'saasshorts'];
     const apply = () => {
       const hash = window.location.hash || '';
       if (!hash.startsWith('#app?')) return;
@@ -1259,6 +1283,7 @@ function App() {
     }
     // Past every gate, so this request is really running: nothing left to resume.
     clearPendingJob();
+    setSourceInfo(describeAuditSource(data));
     setStatus('processing');
     setJobError('');
     setLogs(["Starting process..."]);
@@ -1432,6 +1457,7 @@ function App() {
     setLogs([]);
     setLogTimes([]);
     setProcessingMedia(null);
+    setSourceInfo(null);
     setProjectState(null);
     setNoSource(false);
     setPartialJob(null);
@@ -1458,7 +1484,8 @@ function App() {
     { id: 'ugc-gallery', ord: '05', icon: LayoutGrid, label: 'UGC Gallery', short: 'gallery', primary: true },
     { id: 'thumbnails', ord: '06', icon: Image, label: 'YouTube Studio', short: 'studio', primary: true },
     ...(billingEnabled && isSignedIn ? [{ id: 'history', ord: '07', icon: History, label: 'History', short: 'history' }] : []),
-    { id: 'settings', ord: '08', icon: Settings, label: 'Settings', short: 'settings' },
+    { id: 'audit', ord: '08', icon: ClipboardList, label: 'Audit Log', short: 'audit' },
+    { id: 'settings', ord: '09', icon: Settings, label: 'Settings', short: 'settings' },
   ];
   const activeNav = navItems.find((n) => n.id === activeTab);
 
@@ -2240,7 +2267,14 @@ function App() {
                 ) : (
                   <HistoryTab onReopenProject={restoreProject} />
                 )}
+
               </div>
+            </div>
+          )}
+
+          {activeTab === 'audit' && (
+            <div className="h-full overflow-y-auto custom-scrollbar animate-fade">
+              <AuditLogTab />
             </div>
           )}
 
@@ -2671,6 +2705,13 @@ function App() {
                           onBulkSubtitle={handleBulkSubtitles}
                           clipCount={results.clips.length}
                           bulkProgress={bulkSub}
+                          onPostComplete={({ jobId: postedJobId, clipIndex, platforms }) => {
+                            try {
+                              recordAuditPost({ jobId: postedJobId, clipIndex, platforms });
+                            } catch (e) {
+                              console.error('Could not update audit log:', e);
+                            }
+                          }}
                         />
                       ))}
                     </div>

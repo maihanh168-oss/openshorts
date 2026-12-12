@@ -60,7 +60,7 @@ function formatDuration(clip) {
     return `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
 }
 
-export default function ResultCard({ clip, index, jobId, durable, uploadPostKey, uploadUserId, geminiApiKey, elevenLabsKey, isManaged, onPlay, onPause, onBulkSubtitle, clipCount = 1, bulkProgress, initialState = null, onStateChange, connectedPlatforms = null, onConnectSocials, onEditClip = null, onReframeClip = null, onModeChanged = null, onUpgrade = null }) {
+export default function ResultCard({ clip, index, jobId, durable, uploadPostKey, uploadUserId, geminiApiKey, elevenLabsKey, isManaged, onPlay, onPause, onBulkSubtitle, clipCount = 1, bulkProgress, initialState = null, onStateChange, connectedPlatforms = null, onConnectSocials, onEditClip = null, onReframeClip = null, onModeChanged = null, onUpgrade = null, onPostComplete = null }) {
     const [showModal, setShowModal] = useState(false);
     // The "why" line is clamped to two lines so cards in a row stay level;
     // when it overflows, a hover (desktop) or tap (touch) shows the whole
@@ -816,6 +816,7 @@ export default function ResultCard({ clip, index, jobId, durable, uploadPostKey,
                 : '';
             if (isScheduling || !sent?.request_id) {
                 setPostResult({ success: true, msg: (isScheduling ? "Scheduled successfully!" : "Sent for publishing.") + freeLeft });
+                if (!isScheduling) onPostComplete?.({ jobId, clipIndex: index, platforms: selectedPlatforms });
                 setTimeout(() => {
                     setShowModal(false);
                     setPostResult(null);
@@ -831,6 +832,7 @@ export default function ResultCard({ clip, index, jobId, durable, uploadPostKey,
                 track('SocialPostFailed', { props: { platforms: selectedPlatforms.join(',') } });
             } else {
                 setPostResult({ success: true, msg: (outcome.done ? "Posted successfully!" : "Still publishing: check your accounts in a few minutes.") + freeLeft });
+                if (outcome.done) onPostComplete?.({ jobId, clipIndex: index, platforms: selectedPlatforms });
                 setTimeout(() => {
                     setShowModal(false);
                     setPostResult(null);
