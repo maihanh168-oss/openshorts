@@ -47,6 +47,7 @@ jobs:
           uv pip install --system pytest pytest-xdist pillow httpx pydantic
           sqlalchemy greenlet numpy opencv-python-headless python-dotenv
           google-genai fastapi boto3 PyJWT email-validator python-multipart asyncpg
+          huggingface-hub static-ffmpeg==3.0
       - name: Run tests
         run: pytest tests/ -v -n 2 --dist loadfile
 
