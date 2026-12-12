@@ -21,6 +21,7 @@ import signal
 import socket
 from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
+from static_ffmpeg import add_paths as add_static_ffmpeg_paths
 from typing import Any, Dict, Optional, List
 from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Header, BackgroundTasks, Response
@@ -45,6 +46,8 @@ from jsonfile import write_json_atomic
 import fdlimit
 
 load_dotenv()
+os.environ["HF_HUB_OFFLINE"] = "0"
+add_static_ffmpeg_paths(weak=True)
 
 # A soft limit of 1024 descriptors runs out under load (client sockets, job
 # pipes, served files) and uvicorn then refuses every new connection.

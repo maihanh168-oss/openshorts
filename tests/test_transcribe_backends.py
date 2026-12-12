@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import types
 from types import SimpleNamespace
@@ -195,6 +196,31 @@ def test_whisper_model_is_singleton(fake_faster_whisper, monkeypatch):
     b, _ = tb._get_whisper_model()
     assert a is b
     assert len(fake_faster_whisper) == 1
+
+
+def test_whisper_model_fallback_explicitly_enables_hub(monkeypatch):
+    import huggingface_hub.constants as hfc
+
+    calls = []
+
+    class FakeModel:
+        def __init__(self, model_size, device=None, compute_type=None, **kwargs):
+            calls.append((os.environ.get("HF_HUB_OFFLINE"), hfc.HF_HUB_OFFLINE))
+            if len(calls) == 1:
+                raise RuntimeError("incomplete cache")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper",
+                        types.SimpleNamespace(WhisperModel=FakeModel))
+    monkeypatch.setattr(tb, "_whisper_model", None)
+    monkeypatch.setattr(tb, "_whisper_key", None)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.setattr(hfc, "HF_HUB_OFFLINE", False)
+
+    tb._get_whisper_model()
+
+    assert calls == [("1", True), ("0", False)]
+    assert os.environ["HF_HUB_OFFLINE"] == "0"
+    assert hfc.HF_HUB_OFFLINE is False
 
 
 def test_whisper_model_rebuilds_when_env_changes(fake_faster_whisper, monkeypatch):
